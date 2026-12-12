@@ -9,7 +9,7 @@
 import { randomInt, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 const SantaCrypto = createRequire(import.meta.url)("./src/santa-crypto.js");
-import { writeFileSync, readFileSync } from "node:fs";
+import { writeFileSync, readFileSync, existsSync } from "node:fs";
 
 const TEMPLATE = readFileSync(new URL("./src/template.html", import.meta.url), "utf8");
 const CRYPTO = readFileSync(new URL("./src/santa-crypto.js", import.meta.url), "utf8");
@@ -24,17 +24,31 @@ if (process.argv.includes("--rebuild")) {
 }
 
 const NAMES = [
-  "Anushka", "Mehak", "Varnika", "Isha", "Kavita", "Pooja",
-  "Sudhanshu", "Ajay", "Vindhaya", "Himanshu", "Ritul", "Arpita",
+  "Ajay", "Anushka", "Arpita", "Himanshu", "Isha", "Kavita",
+  "Mehak", "Pooja", "Ritul", "Sudhanshu", "Varnika", "Vindhaya",
 ];
 
 // --- draw: one big loop (A -> B -> C ... -> A), so nobody gets themselves
 // and no two people get each other.
-const order = [...NAMES];
-for (let i = order.length - 1; i > 0; i--) {
-  const j = randomInt(i + 1);
-  [order[i], order[j]] = [order[j], order[i]];
-}
+// Optional private rules live in rules.local.json (git-ignored, never published).
+// {"noGiftWithin": ["Name1", "Name2", ...]}  -> nobody in that list gives to another in it.
+const rulesFile = new URL("./rules.local.json", import.meta.url);
+const NO_GIFT_WITHIN = existsSync(rulesFile)
+  ? (JSON.parse(readFileSync(rulesFile, "utf8")).noGiftWithin || [])
+  : [];
+for (const n of NO_GIFT_WITHIN) if (!NAMES.includes(n)) throw new Error(`rules.local.json: unknown name "${n}"`);
+
+const breaksRule = (o) =>
+  o.some((s, i) => NO_GIFT_WITHIN.includes(s) && NO_GIFT_WITHIN.includes(o[(i + 1) % o.length]));
+
+let order;
+do {
+  order = [...NAMES];
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+} while (breaksRule(order));
 
 // --- codes: 12 random chars (~60 bits), no look-alike letters
 const ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
